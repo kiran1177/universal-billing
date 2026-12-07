@@ -4,14 +4,53 @@ package com.billing.universal_billing;
 import java.util.ArrayList;
 import java.util.List;
 
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name = "bills")
 public class Bill {
 
-    private final int billId;
-    private final List<BillingItem> items;
-    private final double taxRate;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Integer billId;
+
+    @OneToMany(
+        mappedBy = "bill",
+        cascade = CascadeType.ALL,
+        orphanRemoval = true,
+        fetch = FetchType.EAGER
+    )
+    private List<BillingItem> items = new ArrayList<>();
+
+    @Column(nullable = false)
+    private double taxRate;
 
     private double discountPercent;
+
+    @Column(nullable = false)
     private String paymentStatus;
+
+    // CASH, UPI, CARD or NOT_SELECTED
+    private String paymentMethod = "NOT_SELECTED";
+
+    public Bill() {
+    }
+
+    public Bill(double taxRate) {
+        validateTaxRate(taxRate);
+
+        this.taxRate = taxRate;
+        this.discountPercent = 0;
+        this.paymentStatus = "UNPAID";
+    }
 
     public Bill(int billId, double taxRate) {
         if (billId <= 0) {
@@ -20,17 +59,20 @@ public class Bill {
             );
         }
 
+        validateTaxRate(taxRate);
+
+        this.billId = billId;
+        this.taxRate = taxRate;
+        this.discountPercent = 0;
+        this.paymentStatus = "UNPAID";
+    }
+
+    private void validateTaxRate(double taxRate) {
         if (taxRate < 0 || !Double.isFinite(taxRate)) {
             throw new IllegalArgumentException(
                 "Tax rate must be valid and non-negative"
             );
         }
-
-        this.billId = billId;
-        this.taxRate = taxRate;
-        this.items = new ArrayList<>();
-        this.discountPercent = 0;
-        this.paymentStatus = "UNPAID";
     }
 
     public void addItem(BillingItem item) {
@@ -47,6 +89,7 @@ public class Bill {
         }
 
         items.add(item);
+        item.setBill(this);
     }
 
     public boolean setDiscountPercent(double discountPercent) {
@@ -88,13 +131,33 @@ public class Bill {
             + calculateTax();
     }
 
-    public boolean markAsPaid() {
+    public boolean markAsPaid(String method) {
+
         if (!paymentStatus.equals("UNPAID") || items.isEmpty()) {
             return false;
         }
 
+        if (method == null) {
+            return false;
+        }
+
+        String selectedMethod = method.trim().toUpperCase();
+
+        if (!selectedMethod.equals("CASH")
+                && !selectedMethod.equals("UPI")
+                && !selectedMethod.equals("CARD")) {
+            return false;
+        }
+
+        paymentMethod = selectedMethod;
         paymentStatus = "PAID";
+
         return true;
+    }
+
+    // Temporary compatibility with the existing BillingService.
+    public boolean markAsPaid() {
+        return markAsPaid("CASH");
     }
 
     public boolean isPaid() {
@@ -126,10 +189,11 @@ public class Bill {
         );
         System.out.printf("Tax: ₹%.2f%n", calculateTax());
         System.out.printf("Total: ₹%.2f%n", calculateTotal());
+        System.out.println("Payment Method: " + paymentMethod);
         System.out.println("Payment Status: " + paymentStatus);
     }
 
-    public int getBillId() {
+    public Integer getBillId() {
         return billId;
     }
 
@@ -145,7 +209,12 @@ public class Bill {
         return paymentStatus;
     }
 
+    public String getPaymentMethod() {
+        return paymentMethod;
+    }
+
     public List<BillingItem> getItems() {
         return List.copyOf(items);
     }
 }
+
